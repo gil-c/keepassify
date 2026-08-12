@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+import stat
+import sys
 from pathlib import Path
 
 import pytest
 
 from keepassify import KeePassXCError, SecretStore
-from keepassify._store import default_association_path
+from keepassify._store import default_association_path, write_association
 
 
 def _write_association(path, association):
@@ -137,3 +139,55 @@ def test_store_associate_delegates_to_client(patched_socket):
     store = SecretStore(urls=())
     association = store.associate()
     assert association["id"] == "paired"
+
+
+def test_write_association_is_never_readable_before_chmod(tmp_path, monkeypatch):
+    """The file must be created with 0o600 from the start, not write-then-chmod.
+
+    We simulate a hostile/loose umask (0o022, the common default that would
+    otherwise leave a 0o644 file momentarily readable by other users) and
+    assert the file is 0o600 the instant it exists.
+    """
+    if sys.platform == "win32":
+        pytest.skip("POSIX permission bits don't apply on Windows")
+    path = tmp_path / "association.json"
+    original_open = os.open
+    modes_seen = []
+
+    def spying_open(file, flags, mode=0o777):
+        modes_seen.append(mode)
+        return original_open(file, flags, mode)
+
+    monkeypatch.setattr(os, "open", spying_open)
+    old_umask = os.umask(0o022)
+    try:
+        write_association({"id": "x", "key": "y"}, path)
+    finally:
+        os.umask(old_umask)
+
+    assert modes_seen == [0o600]
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_write_association_rerun_overwrites_existing_regular_file(tmp_path):
+    path = tmp_path / "association.json"
+    write_association({"id": "first", "key": "a"}, path)
+    write_association({"id": "second", "key": "b"}, path)
+
+    assert json.loads(path.read_text())["id"] == "second"
+    if sys.platform != "win32":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_write_association_rejects_preexisting_symlink(tmp_path):
+    if sys.platform == "win32":
+        pytest.skip("symlink creation requires elevated privileges on Windows")
+    target = tmp_path / "outside-target.json"
+    target.write_text("do not overwrite me")
+    link = tmp_path / "association.json"
+    link.symlink_to(target)
+
+    with pytest.raises(OSError):
+        write_association({"id": "x", "key": "y"}, link)
+
+    assert target.read_text() == "do not overwrite me"
