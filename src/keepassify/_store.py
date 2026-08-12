@@ -31,14 +31,9 @@ _ASSOCIATION_SUBDIR = "keepassxc-secrets"
 
 
 def _default_config_home() -> Path:
-    xdg = os.environ.get("XDG_CONFIG_HOME")
-    if xdg:
-        return Path(xdg)
     if sys.platform == "win32":
-        appdata = os.environ.get("APPDATA")
-        if appdata:
-            return Path(appdata)
-    return Path.home() / ".config"
+        return Path(os.environ.get("APPDATA", Path.home()))
+    return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
 
 
 def default_association_path() -> Path:
@@ -49,9 +44,10 @@ def default_association_path() -> Path:
     1. ``$KEEPASSIFY_ASSOCIATION_PATH`` — full file path override.
     2. ``$KEEPASSXC_SECRETS_HOME`` — directory override; the file is
        ``<dir>/association.json``.
-    3. ``$XDG_CONFIG_HOME/keepassxc-secrets/association.json`` (or, if unset,
-       ``%APPDATA%/keepassxc-secrets/association.json`` on Windows, else
-       ``~/.config/keepassxc-secrets/association.json``).
+    3. On Windows: ``%APPDATA%/keepassxc-secrets/association.json`` (or,
+       if ``APPDATA`` is unset, ``~/keepassxc-secrets/association.json``).
+       Elsewhere: ``$XDG_CONFIG_HOME/keepassxc-secrets/association.json``
+       (or ``~/.config/keepassxc-secrets/association.json`` if unset).
     """
     explicit = os.environ.get(ASSOCIATION_PATH_ENV)
     if explicit:

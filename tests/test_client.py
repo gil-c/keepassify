@@ -7,13 +7,31 @@ import sys
 import pytest
 
 from keepassify import KeePassXCError
-from keepassify._client import Client, socket_address
+from keepassify._client import SERVER_NAME, Client, socket_address
 
 
-def test_socket_address_raises_on_non_darwin(monkeypatch):
+def test_socket_address_on_darwin_uses_tmpdir(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setenv("TMPDIR", "/tmp/mac-tmp")
+    assert socket_address() == f"/tmp/mac-tmp/{SERVER_NAME}"
+
+
+def test_socket_address_on_linux_uses_xdg_runtime_dir(monkeypatch):
     monkeypatch.setattr(sys, "platform", "linux")
-    with pytest.raises(KeePassXCError, match="macOS only"):
-        socket_address()
+    monkeypatch.setenv("XDG_RUNTIME_DIR", "/run/user/1000")
+    assert socket_address() == f"/run/user/1000/{SERVER_NAME}"
+
+
+def test_socket_address_on_linux_falls_back_to_tmp(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+    assert socket_address() == f"/tmp/{SERVER_NAME}"
+
+
+def test_socket_address_on_windows_uses_named_pipe(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setenv("USERNAME", "alice")
+    assert socket_address() == rf"\\.\pipe\{SERVER_NAME}_alice"
 
 
 def test_handshake_and_get_logins(patched_socket):

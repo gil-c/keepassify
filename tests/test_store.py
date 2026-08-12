@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -104,6 +105,21 @@ def test_default_association_path_falls_back_to_home(monkeypatch, tmp_path):
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
     assert default_association_path() == tmp_path / ".config" / "keepassxc-secrets" / "association.json"
+
+
+def test_default_association_path_uses_appdata_on_windows(monkeypatch):
+    monkeypatch.setattr("sys.platform", "win32")
+    monkeypatch.setenv("APPDATA", r"C:\Users\alice\AppData\Roaming")
+    monkeypatch.setenv("XDG_CONFIG_HOME", "/should/be/ignored/on/windows")
+    path = default_association_path()
+    assert str(path) == str(Path(r"C:\Users\alice\AppData\Roaming") / "keepassxc-secrets" / "association.json")
+
+
+def test_default_association_path_falls_back_to_home_on_windows_without_appdata(monkeypatch, tmp_path):
+    monkeypatch.setattr("sys.platform", "win32")
+    monkeypatch.delenv("APPDATA", raising=False)
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    assert default_association_path() == tmp_path / "keepassxc-secrets" / "association.json"
 
 
 def test_secrets_home_env_overrides_xdg_config_home(monkeypatch):

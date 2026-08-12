@@ -1,7 +1,8 @@
 """Low-level KeePassXC Browser Integration protocol client.
 
-Implements the NaCl-encrypted JSON protocol spoken over a Unix domain socket
-by the `keepassxc-browser <https://github.com/keepassxreboot/keepassxc-browser>`_
+Implements the NaCl-encrypted JSON protocol spoken over a local transport
+(a Unix domain socket on macOS/Linux, a named pipe on Windows) by the
+`keepassxc-browser <https://github.com/keepassxreboot/keepassxc-browser>`_
 proxy that KeePassXC exposes when "Browser Integration" is enabled in its
 settings. See the project README for background on the wire format.
 
@@ -48,19 +49,17 @@ def _unb64(text: str) -> bytes:
 
 
 def socket_address() -> str:
-    """Return the path of the KeePassXC browser-integration Unix socket.
+    """Return the address of the KeePassXC browser-integration endpoint.
 
-    Only macOS is currently supported; other platforms raise
-    :class:`KeePassXCError` so callers get a clear, actionable error instead
-    of a confusing `OSError`. (KeePassXC exposes the same proxy on Linux and
-    Windows too — support for those can be added here later without changing
-    the public API.)
+    - macOS: a Unix domain socket under ``$TMPDIR`` (or ``/tmp``).
+    - Linux: a Unix domain socket under ``$XDG_RUNTIME_DIR`` (or ``/tmp``).
+    - Windows: a named pipe, ``\\\\.\\pipe\\<SERVER_NAME>_<USERNAME>``.
     """
-    if sys.platform != "darwin":
-        raise KeePassXCError(
-            f"keepassify's KeePassXC bridge currently supports macOS only (platform: {sys.platform!r})"
-        )
-    return str(Path(os.environ.get("TMPDIR", "/tmp")) / SERVER_NAME)
+    if sys.platform == "win32":
+        return rf"\\.\pipe\{SERVER_NAME}_{os.environ.get('USERNAME', '')}"
+    if sys.platform == "darwin":
+        return str(Path(os.environ.get("TMPDIR", "/tmp")) / SERVER_NAME)
+    return str(Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / SERVER_NAME)
 
 
 class Client:
@@ -88,16 +87,23 @@ class Client:
     def _open(self) -> None:
         address = socket_address()
         try:
-            sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            sock.connect(address)
+            if sys.platform == "win32":
+                pipe = open(address, "r+b", buffering=0)
+                self._close = pipe.close
+                self._write, read = pipe.write, lambda: pipe.read(65536)
+            else:
+                sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                sock.connect(address)
+                self._close = sock.close
+                self._write, read = sock.sendall, lambda: sock.recv(65536)
         except OSError as exc:
             raise KeePassXCError(
                 f"KeePassXC is not running or browser integration is disabled ({address}: {exc})"
             ) from exc
-        self._close = sock.close
-        self._write = sock.sendall
+        # Named pipes have no read timeout of their own, so reads always
+        # happen in a daemon thread and the deadline is enforced on the queue.
         self._chunks: queue.Queue[bytes] = queue.Queue()
-        threading.Thread(target=self._pump, args=(lambda: sock.recv(65536),), daemon=True).start()
+        threading.Thread(target=self._pump, args=(read,), daemon=True).start()
 
     def _pump(self, read: Callable[[], bytes]) -> None:
         try:
@@ -224,7 +230,7 @@ class Client:
             {
                 "action": "associate",
                 "key": _b64(bytes(self._private.public_key)),
-                "idKeyPublic": identity_public_b64,
+                "idKey": identity_public_b64,
             }
         )
         name = reply.get("id")

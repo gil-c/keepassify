@@ -20,10 +20,7 @@ confused about which one you mean. `keepassify` sidesteps that entirely.
 
 ## Requirements
 
-- macOS (KeePassXC's browser-integration socket is currently only wired up
-  for macOS in this package; the client protocol itself is
-  platform-agnostic and Linux/Windows socket paths can be added later
-  without breaking the public API).
+- macOS, Linux, or Windows.
 - [KeePassXC](https://keepassxc.org/) with **Browser Integration** enabled
   in Settings.
 - Python 3.10+.
