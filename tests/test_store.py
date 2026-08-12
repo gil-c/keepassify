@@ -12,15 +12,6 @@ from keepassify import KeePassXCError, SecretStore
 from keepassify._store import default_association_path
 
 
-@pytest.fixture(autouse=True)
-def _clear_ci_env(monkeypatch):
-    monkeypatch.delenv("CI", raising=False)
-    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
-    monkeypatch.delenv("KEEPASSIFY_ASSOCIATION_PATH", raising=False)
-    monkeypatch.delenv("KEEPASSXC_SECRETS_HOME", raising=False)
-    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
-
-
 def _write_association(path, association):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(association))

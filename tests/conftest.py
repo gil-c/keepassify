@@ -27,6 +27,23 @@ def _unb64(text: str) -> bytes:
     return base64.b64decode(text)
 
 
+@pytest.fixture(autouse=True)
+def _clear_env(monkeypatch):
+    """Ensure ambient env vars (notably CI/GITHUB_ACTIONS on CI runners)
+    never leak into these tests, since most of them intentionally exercise
+    the "talk to KeePassXC" path that `skip_in_ci` would otherwise
+    short-circuit.
+    """
+    for name in (
+        "CI",
+        "GITHUB_ACTIONS",
+        "KEEPASSIFY_ASSOCIATION_PATH",
+        "KEEPASSXC_SECRETS_HOME",
+        "XDG_CONFIG_HOME",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+
 class FakeSocket:
     """Stand-in for the AF_UNIX socket, backed by a :class:`FakeServer`."""
 
