@@ -9,15 +9,6 @@ credentials in `.env` files, no plaintext secrets on disk.
 project's URLs, entry names, or environment variables. You tell it which
 KeePassXC entry URLs to look up, and it hands you back whatever it finds.
 
-## Why "keepassify" and not "keepassecrets" / a module named `secrets`?
-
-Python has a standard-library module called
-[`secrets`](https://docs.python.org/3/library/secrets.html). Naming this
-package (or its top-level module) `secrets` causes real, recurring pain:
-absolute imports of `secrets` inside a project that also has a top-level
-`secrets` package become ambiguous, and tooling (linters, IDEs) gets
-confused about which one you mean. `keepassify` sidesteps that entirely.
-
 ## Requirements
 
 - macOS, Linux, or Windows.
