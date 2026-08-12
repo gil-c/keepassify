@@ -154,15 +154,38 @@ class SecretStore:
 def write_association(association: dict, path: Path | str) -> Path:
     """Write ``association`` (an ``{"id", "key"}`` mapping) to ``path`` as JSON.
 
-    Creates parent directories as needed and restricts the file's
-    permissions to owner read/write (``0o600``), since it grants access to
-    the paired KeePassXC database. Returns the resolved path.
+    Creates parent directories as needed and creates the file atomically
+    with owner-only permissions (``0o600``) from the moment it exists —
+    never write-then-chmod, since that leaves a window where the file (which
+    grants access to the paired KeePassXC database) is readable under the
+    process umask. The file is created with ``O_EXCL`` so a pre-planted
+    symlink at ``path`` is rejected rather than followed; re-running
+    ``associate`` against an existing *regular* file replaces it in place
+    (the existing file, if any, is unlinked first only when it is a regular
+    file, never a symlink or other special file). Returns the resolved path.
     """
     resolved = Path(path)
     resolved.parent.mkdir(parents=True, exist_ok=True)
-    resolved.write_text(json.dumps(association, indent=2) + "\n", encoding="utf-8")
+    payload = json.dumps(association, indent=2) + "\n"
+
+    def _create() -> int:
+        return os.open(str(resolved), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+
     try:
-        resolved.chmod(0o600)
-    except OSError:
-        pass  # best-effort; not all filesystems/platforms support chmod
+        fd = _create()
+    except FileExistsError:
+        # Only replace a pre-existing *regular* file (e.g. re-running
+        # `associate`). Never follow/replace a symlink or other special
+        # file planted at this path.
+        if resolved.is_symlink() or not resolved.is_file():
+            raise
+        resolved.unlink()
+        fd = _create()
+
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(payload)
+    except BaseException:
+        resolved.unlink(missing_ok=True)
+        raise
     return resolved
