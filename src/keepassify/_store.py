@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Sequence
 
@@ -29,6 +30,17 @@ _ASSOCIATION_FILENAME = "association.json"
 _ASSOCIATION_SUBDIR = "keepassxc-secrets"
 
 
+def _default_config_home() -> Path:
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    if xdg:
+        return Path(xdg)
+    if sys.platform == "win32":
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            return Path(appdata)
+    return Path.home() / ".config"
+
+
 def default_association_path() -> Path:
     """Resolve the association file path used when none is given explicitly.
 
@@ -37,8 +49,9 @@ def default_association_path() -> Path:
     1. ``$KEEPASSIFY_ASSOCIATION_PATH`` — full file path override.
     2. ``$KEEPASSXC_SECRETS_HOME`` — directory override; the file is
        ``<dir>/association.json``.
-    3. ``$XDG_CONFIG_HOME/keepassxc-secrets/association.json`` (or
-       ``~/.config/keepassxc-secrets/association.json`` if unset).
+    3. ``$XDG_CONFIG_HOME/keepassxc-secrets/association.json`` (or, if unset,
+       ``%APPDATA%/keepassxc-secrets/association.json`` on Windows, else
+       ``~/.config/keepassxc-secrets/association.json``).
     """
     explicit = os.environ.get(ASSOCIATION_PATH_ENV)
     if explicit:
@@ -46,8 +59,7 @@ def default_association_path() -> Path:
     secrets_home = os.environ.get(SECRETS_HOME_ENV)
     if secrets_home:
         return Path(secrets_home) / _ASSOCIATION_FILENAME
-    config_home = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-    return config_home / _ASSOCIATION_SUBDIR / _ASSOCIATION_FILENAME
+    return _default_config_home() / _ASSOCIATION_SUBDIR / _ASSOCIATION_FILENAME
 
 
 class SecretStore:
@@ -146,9 +158,15 @@ class SecretStore:
 def write_association(association: dict, path: Path | str) -> Path:
     """Write ``association`` (an ``{"id", "key"}`` mapping) to ``path`` as JSON.
 
-    Creates parent directories as needed. Returns the resolved path.
+    Creates parent directories as needed and restricts the file's
+    permissions to owner read/write (``0o600``), since it grants access to
+    the paired KeePassXC database. Returns the resolved path.
     """
     resolved = Path(path)
     resolved.parent.mkdir(parents=True, exist_ok=True)
     resolved.write_text(json.dumps(association, indent=2) + "\n", encoding="utf-8")
+    try:
+        resolved.chmod(0o600)
+    except OSError:
+        pass  # best-effort; not all filesystems/platforms support chmod
     return resolved

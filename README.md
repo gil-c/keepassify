@@ -59,8 +59,23 @@ python -m keepassify associate
 This opens a connection to KeePassXC and waits for you to approve it in
 the KeePassXC GUI (you'll be prompted to give the connection a name).
 Once approved, the resulting **association file** — a small JSON document
-identifying this client to KeePassXC — is written to disk. You only need
-to do this once per machine (or whenever you want to revoke and re-pair).
+identifying this client to KeePassXC — is written to disk (permissions
+restricted to `0o600`) and the id is printed:
+
+```
+Associated as 'my-app'; saved to /Users/you/.config/keepassxc-secrets/association.json
+```
+
+You only need to do this once per machine (or whenever you want to revoke
+and re-pair).
+
+You can sanity-check a pairing without touching `os.environ` using the
+`list` subcommand, which prints matching entry names and value lengths
+(never the values themselves):
+
+```sh
+python -m keepassify list --url https://myproject.local
+```
 
 ## Usage
 
